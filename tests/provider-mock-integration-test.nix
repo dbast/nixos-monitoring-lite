@@ -1,10 +1,5 @@
+{ self }:
 {
-  self,
-  nixpkgs,
-  system,
-}:
-
-(import "${nixpkgs}/nixos/lib/testing-python.nix" { inherit system; }).runTest {
   name = "provider-mock-integration-test";
 
   nodes.machine =

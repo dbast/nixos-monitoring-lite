@@ -8,6 +8,11 @@
 let
   cfg = config.services.monitoringLite.systemdFail;
   sendNotify = import ./send-notify.nix { inherit pkgs; };
+  failureHook = {
+    onFailure = [ "monitoring-lite-fail@%n.service" ];
+    # Keep the generated directive mergeable with raw scalar definitions.
+    unitConfig.OnFailure = [ ];
+  };
   journalSnippet = lib.optionalString cfg.includeJournal ''
     log_snip="$(journalctl _SYSTEMD_INVOCATION_ID="$MONITOR_INVOCATION_ID" -n ${toString cfg.journalLines} --no-pager --output=short-unix 2>/dev/null || true)"
     msg="$msg
@@ -116,18 +121,15 @@ in
         };
       }
       {
-        systemd.services = lib.genAttrs cfg.services (_name: {
-          unitConfig.OnFailure = [ "monitoring-lite-fail@%n.service" ];
-        });
+        systemd.services = lib.genAttrs cfg.services (_name: failureHook);
       }
       (lib.mkIf cfg.enableDemo {
-        systemd.services.monitoring-lite-fail-demo = {
+        systemd.services.monitoring-lite-fail-demo = failureHook // {
           description = "Intentional failing demo service";
           serviceConfig = {
             Type = "oneshot";
             ExecStart = "${pkgs.coreutils}/bin/false";
           };
-          unitConfig.OnFailure = [ "monitoring-lite-fail@%n.service" ];
         };
       })
     ]
