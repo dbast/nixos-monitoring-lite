@@ -15,7 +15,8 @@
       pkgsFor = system: import nixpkgs { inherit system; };
 
       # Minimal dummy host config used only for NixOS eval checks.
-      baseModule = {
+      baseModule = system: {
+        nixpkgs.hostPlatform = system;
         boot.loader.grub.enable = false;
         fileSystems."/" = {
           device = "none";
@@ -27,8 +28,7 @@
       mkConfig =
         system: modules:
         (lib.nixosSystem {
-          inherit system;
-          modules = [ baseModule ] ++ modules;
+          modules = [ (baseModule system) ] ++ modules;
         }).config;
 
       mkEvalCheck =
@@ -92,7 +92,13 @@
                 enable = true;
                 services = [ "btrfs-scrub@data" ];
               };
-              systemd.services."btrfs-scrub@data".overrideStrategy = "asDropin";
+              systemd.services = {
+                "btrfs-scrub@".unitConfig.OnSuccess = "scrub-success-handler.service";
+                "btrfs-scrub@data" = {
+                  overrideStrategy = "asDropin";
+                  unitConfig.OnFailure = "scrub-failure-handler.service";
+                };
+              };
             }
           ];
           aggregateConfig = mkConfig system [
@@ -147,8 +153,10 @@
             assert lib.elem "btrfs-scrub@data.timer" btrfsScrubConfig.systemd.targets.timers.wants;
             assert lib.hasInfix "ExecStart=" template.text;
             assert lib.hasInfix "OnSuccess=monitoring-lite-smartd-short-self-test.service" template.text;
+            assert lib.hasInfix "OnSuccess=scrub-success-handler.service" template.text;
             assert instance.overrideStrategy == "asDropin";
             assert lib.hasInfix "OnFailure=monitoring-lite-fail@%n.service" instance.text;
+            assert lib.hasInfix "OnFailure=scrub-failure-handler.service" instance.text;
             mkEvalCheck pkgs "btrfs-scrub-hooks" btrfsScrubConfig;
           canary-no-btrfs-progs =
             pkgs.runCommand "canary-no-btrfs-progs"
@@ -190,11 +198,9 @@
             assert lib.hasInfix "journalctl" failJournalScript;
             failJournalConfig
           );
-        }
-        // {
-          provider-mock-integration = import ./tests/provider-mock-integration-test.nix {
-            inherit self nixpkgs system;
-          };
+          provider-mock-integration = pkgs.testers.runNixOSTest (
+            import ./tests/provider-mock-integration-test.nix { inherit self; }
+          );
         }
       );
     };

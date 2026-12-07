@@ -64,10 +64,10 @@ Healthchecks.io fits this model well: it listens for HTTP pings, stays quiet whi
 
   outputs = { self, nixpkgs, nixos-monitoring-lite, ... }: {
     nixosConfigurations.host = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
       modules = [
         nixos-monitoring-lite.nixosModules.default
         {
+          nixpkgs.hostPlatform = "x86_64-linux";
           system.configurationRevision = self.sourceInfo.rev or null;
 
           services.monitoringLite.canary = {
@@ -114,6 +114,8 @@ Use a distinct provider check and URL for each feature so their failure and reco
 The module only consumes filesystem paths, so it has no runtime dependency on sops-nix or agenix.
 
 `systemdFail.services` values are NixOS `systemd.services` attribute names such as `backup`, not full unit names such as `backup.service`.
+
+If you use an empty raw `unitConfig.OnFailure` or `unitConfig.OnSuccess` to reset inherited handlers, use `lib.mkBefore [ "" ]` so the reset runs before the monitoring hook.
 
 ## Operations
 

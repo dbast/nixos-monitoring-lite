@@ -61,7 +61,9 @@ let
   };
   shortSelfTestTriggers = lib.optionalAttrs cfg.shortSelfTest.enable (
     lib.genAttrs cfg.shortSelfTest.triggerAfterUnits (_name: {
-      unitConfig.OnSuccess = [ "monitoring-lite-smartd-short-self-test.service" ];
+      onSuccess = [ "monitoring-lite-smartd-short-self-test.service" ];
+      # Keep the generated directive mergeable with raw scalar definitions.
+      unitConfig.OnSuccess = [ ];
     })
   );
   shortSelfTestTimers =
