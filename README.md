@@ -58,7 +58,7 @@ Healthchecks.io fits this model well: it listens for HTTP pings, stays quiet whi
 
 ```nix
 {
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   inputs.nixos-monitoring-lite.url = "github:dbast/nixos-monitoring-lite";
   inputs.nixos-monitoring-lite.inputs.nixpkgs.follows = "nixpkgs";
 
@@ -89,7 +89,7 @@ Healthchecks.io fits this model well: it listens for HTTP pings, stays quiet whi
             urlFile = "/run/secrets/healthchecks/smartd.url";
             shortSelfTest = {
               enable = true;
-              triggerAfterUnits = [ "btrfs-scrub@data" ];
+              triggerAfterUnits = [ "btrfs-scrub@" ];
             };
           };
         }
@@ -101,7 +101,7 @@ Healthchecks.io fits this model well: it listens for HTTP pings, stays quiet whi
 
 Each `urlFile` contains a base provider ping URL.
 
-Every payload, including recovery pings, ends with `NixOS: ` followed by the complete output of `nixos-version --json`. This currently identifies the running `nixosVersion`, `nixpkgsRevision`, and, when configured, `configurationRevision`.
+Every payload, including recovery pings, ends with `NixOS: ` followed by the complete output of `nixos-version --json`. On NixOS 26.11 this includes `nixosVersion` and `specialisations`, plus `kernelVersion`, `nixpkgsRevision`, and `configurationRevision` when available.
 
 `configurationRevision` identifies the top-level configuration repository rather than nixpkgs. NixOS leaves it unset unless your configuration supplies `system.configurationRevision`; for a flake, use `self.sourceInfo.rev or null` as shown above. Build from a clean committed Git revision so `self.sourceInfo.rev` exists. When the value is `null`, `nixos-version --json` omits `configurationRevision`.
 
@@ -236,6 +236,19 @@ This emits context like `blocky:version=0.29.0 blocking=1 queries=18885 blocked=
 
 The intended pattern is to trigger SMART short self-tests after another periodic job that already wakes disks (for example a scrub). This avoids spinning up standby disks solely for monitoring and gives `smartd` time to poll active disks and emit alerts when needed.
 
+On NixOS 26.11, `services.btrfs.autoScrub` uses the `btrfs-scrub@.service` template. With auto-scrub enabled, the Quick Start's `btrfs-scrub@` hook runs after any successful scrub. If you previously hooked `btrfs-scrub-data` on 26.05, update the name on 26.11.
+
+To limit the trigger to `/data`, replace the trigger list and set the instance's override strategy:
+
+```nix
+{
+  services.monitoringLite.smartd.shortSelfTest.triggerAfterUnits = [ "btrfs-scrub@data" ];
+  systemd.services."btrfs-scrub@data".overrideStrategy = "asDropin";
+}
+```
+
+Without `asDropin`, the hook creates a standalone unit that shadows the scrub template instead of extending it. The same rule applies when targeting a scrub instance with `systemdFail.services`.
+
 The short-self-test invocation remains standby-aware (`smartctl -n standby`), so unexpectedly sleeping disks are skipped rather than force-woken by this module.
 
 ## Optional Proxy Egress
@@ -258,7 +271,7 @@ This project sends operational context to an external provider. Treat payloads a
 - `systemdFail` payloads include host name, failed unit name, systemd result fields, load average, memory availability, and root filesystem usage.
 - `systemdFail.includeJournal = true` additionally sends recent journal lines from the failed invocation. This is disabled by default because logs can contain paths, user data, tokens, request details, or application payloads.
 - `smartd` payloads include SMART device identifiers and `smartd` failure messages.
-- All payloads include the full `nixos-version --json` output, which can expose nixpkgs and configuration Git revisions.
+- All payloads include the full `nixos-version --json` output, which can expose nixpkgs and configuration Git revisions and, on NixOS 26.11, the configured kernel version and specialisation names.
 - A proxy or Tor changes the network path, not the sensitivity of the payload body.
 
 ## Development
@@ -267,7 +280,7 @@ This project sends operational context to an external provider. Treat payloads a
 nix flake check --print-build-logs
 ```
 
-Checks include eval coverage for each module, aggregate-module eval coverage, Btrfs/non-Btrfs dependency checks, `shellcheck` against generated service scripts, and an x86_64-linux VM integration test with a local HTTP mock provider.
+Checks include eval coverage for each module and the aggregate module, Btrfs dependency and scrub-hook checks, `shellcheck` against generated service scripts, and an x86_64-linux VM integration test with a local HTTP mock provider.
 
 ## Lineage
 
