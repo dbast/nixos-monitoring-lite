@@ -1,7 +1,7 @@
 {
   description = "Lean Healthchecks.io monitoring modules for NixOS";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs =
     { self, nixpkgs }:
@@ -74,6 +74,27 @@
               services.monitoringLite.canary.urlFile = "/run/secrets/hc-canary.url";
             }
           ];
+          btrfsScrubConfig = mkConfig system [
+            self.nixosModules.default
+            {
+              services.btrfs.autoScrub = {
+                enable = true;
+                fileSystems = [ "/data" ];
+              };
+              services.monitoringLite.smartd = {
+                enable = true;
+                shortSelfTest = {
+                  enable = true;
+                  triggerAfterUnits = [ "btrfs-scrub@" ];
+                };
+              };
+              services.monitoringLite.systemdFail = {
+                enable = true;
+                services = [ "btrfs-scrub@data" ];
+              };
+              systemd.services."btrfs-scrub@data".overrideStrategy = "asDropin";
+            }
+          ];
           aggregateConfig = mkConfig system [
             self.nixosModules.default
             {
@@ -117,6 +138,18 @@
             ]
           );
           aggregate = mkEvalCheck pkgs "aggregate-eval" aggregateConfig;
+          btrfs-scrub-hooks =
+            let
+              inherit (btrfsScrubConfig.systemd) units;
+              template = units."btrfs-scrub@.service";
+              instance = units."btrfs-scrub@data.service";
+            in
+            assert lib.elem "btrfs-scrub@data.timer" btrfsScrubConfig.systemd.targets.timers.wants;
+            assert lib.hasInfix "ExecStart=" template.text;
+            assert lib.hasInfix "OnSuccess=monitoring-lite-smartd-short-self-test.service" template.text;
+            assert instance.overrideStrategy == "asDropin";
+            assert lib.hasInfix "OnFailure=monitoring-lite-fail@%n.service" instance.text;
+            mkEvalCheck pkgs "btrfs-scrub-hooks" btrfsScrubConfig;
           canary-no-btrfs-progs =
             pkgs.runCommand "canary-no-btrfs-progs"
               {
